@@ -9,7 +9,6 @@ on:
         type: choice
         options:
           - dev
-          - qa
           - stage
           - prod
 
@@ -46,15 +45,18 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: apps/devops-demo/infrastructure/tf
+        working-directory: apps/project-c/infrastructure/tf
 
     env:
       DEPLOY_ENVIRONMENT: ${{ inputs.environment }}
       PLAN_RUN_ID: ${{ inputs.plan_run_id }}
+
       ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
       ARM_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
       ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+
+      TF_STATE_KEY: project-c-${{ inputs.environment }}.tfstate
 
     steps:
 
@@ -69,23 +71,26 @@ jobs:
           ACTIONS_RUNNER_ARCH: ${{ runner.arch }}
         run: |
           set -euo pipefail
+
           echo "run_id=$GITHUB_RUN_ID" >> "$GITHUB_OUTPUT"
+
           {
             echo "### GitHub Actions runner"
-            echo "- Runner: \`$ACTIONS_RUNNER_NAME\`"
-            echo "- OS / architecture: \`$ACTIONS_RUNNER_OS / $ACTIONS_RUNNER_ARCH\`"
-            echo "- Workflow run ID: \`$GITHUB_RUN_ID\`"
-            echo "- Run attempt: \`$GITHUB_RUN_ATTEMPT\`"
+            echo "- Runner: $ACTIONS_RUNNER_NAME"
+            echo "- OS / architecture: $ACTIONS_RUNNER_OS / $ACTIONS_RUNNER_ARCH"
+            echo "- Workflow run ID: $GITHUB_RUN_ID"
+            echo "- Run attempt: $GITHUB_RUN_ATTEMPT"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Generate Terraform variables for selected environment
         run: |
           set -euo pipefail
+
           jq -e --arg environment "$DEPLOY_ENVIRONMENT" '
             . as $app
             | .environments[$environment] as $environment_config
             | if $environment_config == null then
-                error("No devops-demo configuration exists for environment \($environment)")
+                error("No project-c configuration exists for environment \($environment)")
               else
                 {
                   pep_defaults: {
@@ -96,11 +101,30 @@ jobs:
                     resource_groups: $environment_config.resource_groups,
                     tags: ($app.tags // {})
                   },
-                  resource_group_settings: ($environment_config.resource_group_settings // {})
+                  resource_group_settings: ($environment_config.resource_group_settings // {}),
+                  subnet_settings: ($environment_config.subnet // null)
                 }
               end
-          ' "$GITHUB_WORKSPACE/apps/devops-demo/devops-demo.json" \
+          ' "$GITHUB_WORKSPACE/apps/project-c/project-c.json" \
             > terraform.tfvars.json
+
+      - name: Verify default resource group is configured for creation
+        run: |
+          set -euo pipefail
+          jq -e '
+            .pep_defaults.resource_groups.default as $name
+            | .resource_group_settings[$name].create == true
+          ' terraform.tfvars.json >/dev/null || {
+            echo "The selected environment's default resource group is not configured for creation." >&2
+            exit 1
+          }
+
+      - name: Show Environment Configuration
+        run: |
+          echo "Environment: $DEPLOY_ENVIRONMENT"
+          echo "State Key: $TF_STATE_KEY"
+          echo "Resource Group: $(jq -r '.pep_defaults.resource_groups.default' terraform.tfvars.json)"
+          cat terraform.tfvars.json
 
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v3
@@ -113,7 +137,15 @@ jobs:
 
       - name: Terraform Init
         run: |
-          terraform init -input=false
+          terraform init \
+            -reconfigure \
+            -input=false \
+            -backend-config="key=${TF_STATE_KEY}"
+
+      - name: Verify State Backend
+        run: |
+          echo "Environment : ${DEPLOY_ENVIRONMENT}"
+          echo "State File  : ${TF_STATE_KEY}"
 
       - name: Terraform Format Check
         run: terraform fmt -check
@@ -136,10 +168,10 @@ jobs:
         run: |
           {
             echo "### Saved Terraform plan"
-            echo "- Environment: \`$DEPLOY_ENVIRONMENT\`"
-            echo "- Plan Run ID: \`$PLAN_RUN_ID\`"
-            echo "- Artifact: \`$PLAN_ARTIFACT_NAME\`"
-            echo "- To apply this exact plan, rerun this workflow with action \`apply\`, the same environment and commit, and enter this Plan Run ID."
+            echo "- Environment: ${DEPLOY_ENVIRONMENT}"
+            echo "- Plan Run ID: ${PLAN_RUN_ID}"
+            echo "- State File: ${TF_STATE_KEY}"
+            echo "- Artifact: ${PLAN_ARTIFACT_NAME}"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Record plan metadata
@@ -158,15 +190,15 @@ jobs:
         with:
           name: tfplan-${{ inputs.environment }}-${{ steps.run_details.outputs.run_id }}
           path: |
-            apps/devops-demo/infrastructure/tf/tfplan
-            apps/devops-demo/infrastructure/tf/plan-metadata.json
+            apps/project-c/infrastructure/tf/tfplan
+            apps/project-c/infrastructure/tf/plan-metadata.json
           retention-days: 7
 
       - name: Validate Plan Run ID
         if: inputs.action == 'apply'
         run: |
           if [[ ! "$PLAN_RUN_ID" =~ ^[0-9]+$ ]]; then
-            echo "For apply, provide the run ID from the successful plan run." >&2
+            echo "For apply, provide the run ID from the successful plan run."
             exit 1
           fi
 
@@ -175,27 +207,23 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: tfplan-${{ inputs.environment }}-${{ inputs.plan_run_id }}
-          path: apps/devops-demo/infrastructure/tf
+          path: apps/project-c/infrastructure/tf
           run-id: ${{ inputs.plan_run_id }}
           github-token: ${{ github.token }}
 
-      - name: Verify downloaded plan
+      - name: Verify Downloaded Plan
         if: inputs.action == 'apply'
         run: |
           set -euo pipefail
+
           jq -e \
             --arg environment "$DEPLOY_ENVIRONMENT" \
             --arg source_sha "$GITHUB_SHA" \
             --arg run_id "$PLAN_RUN_ID" \
             '.environment == $environment and .source_sha == $source_sha and .run_id == $run_id' \
-            plan-metadata.json >/dev/null || {
-              echo "The downloaded plan must match this environment, commit, and plan run ID." >&2
-              exit 1
-            }
-          test -f tfplan || {
-            echo "The downloaded artifact does not contain tfplan." >&2
-            exit 1
-          }
+            plan-metadata.json >/dev/null
+
+          test -f tfplan
 
       - name: Terraform Apply
         if: inputs.action == 'apply'

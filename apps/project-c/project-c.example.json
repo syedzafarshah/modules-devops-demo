@@ -1,0 +1,30 @@
+{
+  "app_prefix": "project-c",
+  "service_name": "project-c",
+  "project_code": "PROJECT-C",
+  "tags": {
+    "application": "project-c"
+  },
+  "environments": {
+    "dev": {
+      "subscription_id": "REPLACE_WITH_SUBSCRIPTION_UUID",
+      "resource_groups": {
+        "default": "IACC-ProjectC-dev-rg-01"
+      },
+      "resource_group_settings": {
+        "IACC-ProjectC-dev-rg-01": {
+          "create": true,
+          "location": "eastus",
+          "tags": {}
+        }
+      },
+      "subnet": {
+        "name": "projectc-subnet-01",
+        "virtual_network_name": "projectc-vent-01",
+        "address_prefixes": [
+          "10.0.0.0/16"
+        ]
+      }
+    }
+  }
+}
