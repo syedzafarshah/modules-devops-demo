@@ -3,7 +3,7 @@ terraform {
 
   backend "azurerm" {
     resource_group_name  = "devops-iacc-dev-rg-01"
-    storage_account_name = "tfstatefilesdev"
+    storage_account_name = "fstatefilessyeddev99"
     container_name       = "module-stage-apps"
     key                  = "terraform.tfstate"
   }
