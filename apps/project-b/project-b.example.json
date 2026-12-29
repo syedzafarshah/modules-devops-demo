@@ -7,7 +7,7 @@
   },
   "environments": {
     "dev": {
-      "subscription_id": "REPLACE_WITH_SUBSCRIPTION_UUID",
+      "subscription_id": "5916b2d5-4bf9-4df3-8493-de8e9573bc89",
       "resource_groups": {
         "default": "IACC-ProjectB-dev-rg-01"
       },
