@@ -31,7 +31,7 @@ deploy workflow fails early if that mapping is missing.
 | stage | `IACC-ProjectC-stage-rg-01` | `project-c-stage.tfstate` |
 | prod | `IACC-ProjectC-prod-rg-01` | `project-c-prod.tfstate` |
 
-The dev subnet is `projectc-subnet-01` in the existing VNet `projectc-vent-01`,
+The dev subnet is `projectc-subnet-01` in the existing VNet `projectc-vnet-01`,
 and is associated with the dev resource group `IACC-ProjectC-dev-rg-01`. Its
 address prefix is `10.0.0.0/16`. The subnet module does not create its parent
 VNet; verify that this VNet exists in the dev resource group and that its
